@@ -1,4 +1,4 @@
-import React, { useState, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useEffect, Suspense, lazy, memo, useCallback } from 'react';
 import { BrowserRouter as Router, Routes, Route, Link, useLocation, Navigate } from 'react-router-dom';
 import { Stethoscope, Activity, Database, LayoutDashboard, Layers, LogOut, Video, Menu, X, Sun, Moon, HelpCircle, Loader2, PieChart } from 'lucide-react';
 import Preloader from './components/Preloader';
@@ -6,21 +6,124 @@ import API_BASE_URL from './api';
 import "./index.css";
 import "./App.css";
 
-// Lazy load pages for code splitting (Faster initial load)
-const Login = lazy(() => import('./pages/Login'));
-const Signup = lazy(() => import('./pages/Signup'));
-const Scanner = lazy(() => import('./pages/Scanner'));
-const PatientDatabase = lazy(() => import('./pages/PatientDatabase'));
-const Dashboard = lazy(() => import('./pages/Dashboard'));
-const Triage = lazy(() => import('./pages/Triage'));
-const Consult = lazy(() => import('./pages/Consult'));
-const Help = lazy(() => import('./pages/Help'));
-const Analytics = lazy(() => import('./pages/Analytics'));
+// Route chunk loaders shared by lazy() and hover-prefetching for instant navigation
+const routeLoaders = {
+  '/login': () => import('./pages/Login'),
+  '/signup': () => import('./pages/Signup'),
+  '/': () => import('./pages/Dashboard'),
+  '/analytics': () => import('./pages/Analytics'),
+  '/consult': () => import('./pages/Consult'),
+  '/scanner': () => import('./pages/Scanner'),
+  '/triage': () => import('./pages/Triage'),
+  '/database': () => import('./pages/PatientDatabase'),
+  '/help': () => import('./pages/Help'),
+};
 
-function NavLinks({ setAuth, isOpen, setIsOpen }) {
+const Login = lazy(routeLoaders['/login']);
+const Signup = lazy(routeLoaders['/signup']);
+const Scanner = lazy(routeLoaders['/scanner']);
+const PatientDatabase = lazy(routeLoaders['/database']);
+const Dashboard = lazy(routeLoaders['/']);
+const Triage = lazy(routeLoaders['/triage']);
+const Consult = lazy(routeLoaders['/consult']);
+const Help = lazy(routeLoaders['/help']);
+const Analytics = lazy(routeLoaders['/analytics']);
+
+function getNavItems(username) {
+  const items = [
+    { to: '/', label: 'Dashboard', mobileLabel: 'Admin Dashboard', icon: LayoutDashboard },
+    { to: '/analytics', label: 'Analytics', mobileLabel: 'Analytics & Insights', icon: PieChart },
+    { to: '/consult', label: 'TeleConsult', mobileLabel: 'AI TeleConsult', icon: Video },
+    { to: '/scanner', label: 'Imaging', mobileLabel: 'Clinical Imaging', icon: Activity },
+  ];
+  if (username === 'admin') {
+    items.push({ to: '/triage', label: 'Workflow', mobileLabel: 'Clinical Workflow', icon: Layers });
+  }
+  items.push(
+    { to: '/database', label: 'Records', mobileLabel: 'Patient Records', icon: Database },
+    { to: '/help', label: 'Help', mobileLabel: 'About & Help', icon: HelpCircle, isHelp: true }
+  );
+  return items;
+}
+
+const DesktopNavbar = memo(function DesktopNavbar({ setAuth, isLightMode, toggleTheme }) {
+  const location = useLocation();
+  const username = sessionStorage.getItem("username");
+  const navItems = getNavItems(username);
+
+  const handleLogout = useCallback(() => {
+    sessionStorage.clear();
+    setAuth(false);
+  }, [setAuth]);
+
+  return (
+    <header className="desktop-navbar" aria-label="Primary Navigation">
+      <div className="desktop-navbar-inner">
+        <Link to="/" className="dnav-brand" onMouseEnter={() => routeLoaders['/']()}>
+          <div className="dnav-logo-badge">
+            <Stethoscope size={18} color="var(--accent-cyan)" />
+          </div>
+          <div className="dnav-brand-text">
+            <span className="dnav-title">Med-AI</span>
+            <span className="dnav-tag">CDSS</span>
+          </div>
+        </Link>
+
+        <nav className="dnav-dock">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = location.pathname === item.to;
+            return (
+              <Link
+                key={item.to}
+                to={item.to}
+                onMouseEnter={() => routeLoaders[item.to]?.()}
+                onFocus={() => routeLoaders[item.to]?.()}
+                className={`dnav-link ${active ? 'active' : ''}`}
+              >
+                <Icon size={16} />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+
+        <div className="dnav-actions">
+          <div className="dnav-user-pill" title={`Signed in as ${username || 'Clinician'}`}>
+            <span className="dnav-status-dot" />
+            <span>{username === 'admin' ? 'Admin' : (username || 'Clinician')}</span>
+          </div>
+
+          <button
+            type="button"
+            className="dnav-icon-btn"
+            onClick={toggleTheme}
+            title={isLightMode ? "Switch to Dark Mode" : "Switch to Light Mode"}
+            aria-label="Toggle Theme"
+          >
+            {isLightMode ? <Moon size={17} /> : <Sun size={17} />}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="dnav-logout-btn"
+            title="Secure Logout"
+          >
+            <LogOut size={16} />
+            <span>Logout</span>
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+});
+
+const NavLinks = memo(function NavLinks({ setAuth, isOpen, setIsOpen }) {
   const location = useLocation();
   const isActive = (path) => location.pathname === path ? 'active' : '';
   const username = sessionStorage.getItem("username");
+  const navItems = getNavItems(username);
 
   const handleLogout = () => {
     sessionStorage.clear();
@@ -47,15 +150,20 @@ function NavLinks({ setAuth, isOpen, setIsOpen }) {
           </button>
         </div>
         <div className="nav-links">
-          <Link to="/" onClick={handleNavClick} className={`nav-item ${isActive('/')}`}><LayoutDashboard size={18} /> Admin Dashboard</Link>
-          <Link to="/analytics" onClick={handleNavClick} className={`nav-item ${isActive('/analytics')}`}><PieChart size={18} /> Analytics & Insights</Link>
-          <Link to="/consult" onClick={handleNavClick} className={`nav-item ${isActive('/consult')}`}><Video size={18} /> AI TeleConsult</Link>
-          <Link to="/scanner" onClick={handleNavClick} className={`nav-item ${isActive('/scanner')}`}><Activity size={18} /> Clinical Imaging</Link>
-          {username === 'admin' && (
-            <Link to="/triage" onClick={handleNavClick} className={`nav-item ${isActive('/triage')}`}><Layers size={18} /> Clinical Workflow</Link>
-          )}
-          <Link to="/database" onClick={handleNavClick} className={`nav-item ${isActive('/database')}`}><Database size={18} /> Patient Records</Link>
-          <Link to="/help" onClick={handleNavClick} className={`nav-item ${isActive('/help')}`} style={{ color: 'var(--accent-cyan)' }}><HelpCircle size={18} /> About & Help</Link>
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.to}
+                to={item.to}
+                onClick={handleNavClick}
+                className={`nav-item ${isActive(item.to)}`}
+                style={item.isHelp ? { color: 'var(--accent-cyan)' } : undefined}
+              >
+                <Icon size={18} /> {item.mobileLabel}
+              </Link>
+            );
+          })}
         </div>
         <div style={{ marginTop: 'auto', paddingTop: '20px', borderTop: '1px solid var(--border-color)' }}>
           <button onClick={handleLogout} className="nav-item" style={{ width: '100%', display: 'flex', alignItems: 'center', gap: '16px', cursor: 'pointer', color: 'var(--danger)', background: 'rgba(255,82,82,0.05)' }}>
@@ -65,7 +173,7 @@ function NavLinks({ setAuth, isOpen, setIsOpen }) {
       </aside>
     </>
   );
-}
+});
 
 function AppContent() {
   const [isAppLoading, setIsAppLoading] = useState(() => {
@@ -101,11 +209,13 @@ function AppContent() {
     }
   }, []);
 
-  const toggleTheme = () => {
-    const newMode = !isLightMode;
-    setIsLightMode(newMode);
-    document.documentElement.setAttribute('data-theme', newMode ? 'light' : 'dark');
-  };
+  const toggleTheme = useCallback(() => {
+    setIsLightMode(prev => {
+      const newMode = !prev;
+      document.documentElement.setAttribute('data-theme', newMode ? 'light' : 'dark');
+      return newMode;
+    });
+  }, []);
 
   // Determine if the current page is an authentication page
   const isAuthPage = location.pathname === '/login' || location.pathname === '/signup';
@@ -114,8 +224,13 @@ function AppContent() {
     <>
       {isAppLoading && <Preloader />}
       <div className="app-container" style={{ display: isAppLoading ? 'none' : 'flex' }}>
-        {/* Sidebar only shows if authenticated AND not on login/signup pages */}
-      {!isAuthPage && isAuthenticated && <NavLinks setAuth={setIsAuthenticated} isOpen={isSidebarOpen} setIsOpen={setIsSidebarOpen} />}
+        {/* Desktop Top Navbar (> 900px) & Mobile Drawer (<= 900px) */}
+      {!isAuthPage && isAuthenticated && (
+        <>
+          <DesktopNavbar setAuth={setIsAuthenticated} isLightMode={isLightMode} toggleTheme={toggleTheme} />
+          <NavLinks setAuth={setIsAuthenticated} isOpen={isSidebarOpen} setIsOpen={setIsSidebarOpen} />
+        </>
+      )}
 
       <main className={isAuthPage ? "auth-main" : "main-content"}>
         {!isAuthPage && isAuthenticated && (
